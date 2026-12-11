@@ -137,3 +137,8 @@ commands.allow = ["revert_cache_to_temp"]
 identifier = "allow-clear-all-cache"
 description = "Allow clear_all_cache"
 commands.allow = ["clear_all_cache"]
+
+[[permission]]
+identifier = "allow-get-platform-info"
+description = "Allow get_platform_info"
+commands.allow = ["get_platform_info"]

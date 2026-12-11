@@ -25,15 +25,14 @@ impl Default for Settings {
             filter_audius: true,
             filter_youtube: true,
             yandex_lossless: false,
-            media_lib_dir: (dirs::audio_dir().unwrap_or(PathBuf::from("."))),
+            media_lib_dir: crate::platform::default_media_dir(),
         }
     }
 }
 
 
 fn get_settings_path() -> Result<PathBuf, String>{
-    let mut path = dirs::config_dir().unwrap_or(PathBuf::from("."));
-    path.push("sadamuz");
+    let path = crate::platform::data_dir();
 
     fs::create_dir_all(&path).map_err(|msg| format!("cannot create config dir: {}", msg ))?;
     

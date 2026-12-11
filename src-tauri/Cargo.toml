@@ -21,7 +21,8 @@ base64 = "0.22"
 
 # --- НОВЫЕ ЗАВИСИМОСТИ ---
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-reqwest = { version = "0.12", features = ["json", "stream"] } # HTTP-клиент
+# rustls вместо native-tls: на Android/iOS не нужно собирать OpenSSL.
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "charset", "http2", "rustls-tls"] } # HTTP-клиент
 rodio = { version = "0.22", features = ["symphonia-mp3", "symphonia-wav", "symphonia-flac"] }
 crossbeam-channel = "0.5"
 dirs = "5.0.0"

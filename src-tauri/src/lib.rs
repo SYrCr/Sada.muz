@@ -2,6 +2,7 @@ mod providers;
 mod secrets;
 mod settings;
 mod media_lib;
+mod platform;
 
 use crossbeam_channel::{unbounded, Sender};
 use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
@@ -235,6 +236,7 @@ async fn play_yandex_track(track_id: String, title: String, is_permanent: bool, 
 
 #[tauri::command]
 async fn search_soundcloud(query: String) -> Result<Vec<serde_json::Value>, String> {
+    platform::ensure_ytdlp()?;
     providers::soundcloud::search_tracks(&query).await
 }
 
@@ -258,6 +260,8 @@ async fn play_soundcloud_track(track_id: String, title: String, is_permanent: bo
         return play_local_file(path.to_string_lossy().to_string(), state).await;
     }
 
+    // Уже скачанные треки играют из кэша, но скачать новый без yt-dlp нельзя.
+    platform::ensure_ytdlp()?;
     let bytes = providers::soundcloud::get_track_bytes(&track_id).await?;
 
     if !is_latest_request(&state, request_id) {
@@ -272,6 +276,7 @@ async fn play_soundcloud_track(track_id: String, title: String, is_permanent: bo
 
 #[tauri::command]
 async fn import_soundcloud_playlist(app_handle: tauri::AppHandle, url: String) -> Result<Vec<serde_json::Value>, String> {
+    platform::ensure_ytdlp()?;
     providers::soundcloud::get_playlist_tracks(&url, |count, track| {
         let _ = app_handle.emit("sc-import-progress", serde_json::json!({
             "count": count,
@@ -291,6 +296,7 @@ async fn import_yandex_playlist(url: String, state: tauri::State<'_, AppState>) 
 
 #[tauri::command]
 async fn search_youtube(query: String) -> Result<Vec<serde_json::Value>, String> {
+    platform::ensure_ytdlp()?;
     providers::youtube::search_tracks(&query).await
 }
 
@@ -314,6 +320,8 @@ async fn play_youtube_track(track_id: String, title: String, is_permanent: bool,
         return play_local_file(path.to_string_lossy().to_string(), state).await;
     }
 
+    // Уже скачанные треки играют из кэша, но скачать новый без yt-dlp нельзя.
+    platform::ensure_ytdlp()?;
     let bytes = providers::youtube::get_track_bytes(&track_id).await?;
 
     if !is_latest_request(&state, request_id) {
@@ -439,8 +447,8 @@ async fn search_all(query: String, state: tauri::State<'_, AppState>) -> Result<
         (
             settings.filter_yandex,
             settings.filter_audius,
-            settings.filter_soundcloud,
-            settings.filter_youtube,
+            settings.filter_soundcloud && platform::ytdlp_available(),
+            settings.filter_youtube && platform::ytdlp_available(),
         )
     };
 
@@ -527,10 +535,12 @@ async fn search_all(query: String, state: tauri::State<'_, AppState>) -> Result<
 }
 
 fn playlists_path() -> PathBuf {
-    let mut path = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-    path.push("sadamuz");
-    path.push("playlists.json");
-    path
+    platform::data_dir().join("playlists.json")
+}
+
+#[tauri::command]
+fn get_platform_info() -> platform::PlatformInfo {
+    platform::info()
 }
 
 #[tauri::command]
@@ -581,41 +591,46 @@ fn load_playlists() -> Result<Vec<PlaylistData>, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut settings = load_settings_from_file();
-
-    if settings.token_audius.trim().is_empty() {
-        if let Ok(key) = std::env::var("SADA_MUZ_AUDIUS_KEY") {
-            if !key.trim().is_empty() {
-                settings.token_audius = key;
-            }
-        }
-    }
-
-    let media_dir = settings.media_lib_dir.to_string_lossy().to_string();
-    if !media_dir.is_empty() && media_dir != "." {
-        media_lib::clear_temp_cache(&media_dir);
-        media_lib::migrate_cache(&media_dir);
-        media_lib::enforce_cache_limit(&media_dir);
-    }
-
-    let ym_client = if !settings.token_yandex.is_empty() {
-        Client::builder().token(settings.token_yandex.clone()).build().ok()
-    } else {
-        None
-    };
-
     tauri::Builder::default()
         .setup(move |app| {
+            // Каталог данных нужен до чтения настроек: на телефоне он известен
+            // только после старта Tauri.
+            platform::init_data_dir(app);
+
+            let mut settings = load_settings_from_file();
+
+            if settings.token_audius.trim().is_empty() {
+                if let Ok(key) = std::env::var("SADA_MUZ_AUDIUS_KEY") {
+                    if !key.trim().is_empty() {
+                        settings.token_audius = key;
+                    }
+                }
+            }
+
+            let media_dir = settings.media_lib_dir.to_string_lossy().to_string();
+            if !media_dir.is_empty() && media_dir != "." {
+                let _ = std::fs::create_dir_all(&settings.media_lib_dir);
+                media_lib::clear_temp_cache(&media_dir);
+                media_lib::migrate_cache(&media_dir);
+                media_lib::enforce_cache_limit(&media_dir);
+            }
+
+            let ym_client = if !settings.token_yandex.is_empty() {
+                Client::builder().token(settings.token_yandex.clone()).build().ok()
+            } else {
+                None
+            };
+
             let app_handle = app.handle().clone();
             let audio_tx = spawn_audio_thread(app_handle);
-            
+
             app.manage(AppState {
                 audio_tx,
                 ym_client: Mutex::new(ym_client),
                 settings: Mutex::new(settings),
                 play_seq: AtomicU64::new(0),
             });
-            
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -635,6 +650,7 @@ pub fn run() {
             import_yandex_playlist,
             save_playlists, load_playlists,
             media_lib::clear_all_cache,
+            get_platform_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

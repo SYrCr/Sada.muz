@@ -32,6 +32,7 @@
   "allow-save-playlists",
   "allow-load-playlists",
   "allow-revert-cache-to-temp",
-  "allow-clear-all-cache"
+  "allow-clear-all-cache",
+  "allow-get-platform-info"
   ]
 }
