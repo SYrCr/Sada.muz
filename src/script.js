@@ -368,7 +368,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                     <div class="track-item-info">
                         <h4>${escapeHtml(track.title)} <span class="track-source">${escapeHtml(track.source || '')}</span></h4>
-                        <p>${escapeHtml(track.artist)}</p>
+                        <p>${track.source ? `<span class="track-source track-source-sub">${escapeHtml(track.source)}</span>` : ''}${escapeHtml(track.artist)}</p>
                     </div>
                     <div class="track-item-duration">${escapeHtml(track.duration || '')}</div>
                     ${addBtnHtml}
@@ -919,7 +919,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                     <div class="track-item-info">
                         <h4>${escapeHtml(track.title)} <span class="track-source">${escapeHtml(track.source || '')}</span></h4>
-                        <p>${escapeHtml(track.artist)}</p>
+                        <p>${track.source ? `<span class="track-source track-source-sub">${escapeHtml(track.source)}</span>` : ''}${escapeHtml(track.artist)}</p>
                     </div>
                     <div class="track-item-duration">${escapeHtml(track.duration || '')}</div>
                     <button class="delete-track-btn" data-index="${index}" style="background: transparent; border: none; color: #ff4d4d; font-size: 1.2rem; cursor: pointer; margin-left: auto; padding: 10px;">✖</button>
@@ -1293,16 +1293,69 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ==========================================
+    // 19. ПЛАТФОРМА (десктоп / телефон)
+    // ==========================================
+    // По умолчанию считаем, что доступно всё (как на десктопе).
+    let platformInfo = {
+        kind: 'desktop',
+        providers: { yandex: true, audius: true, soundcloud: true, youtube: true },
+        manual_paths: true,
+        secure_tokens: true,
+    };
+
+    async function loadPlatformInfo() {
+        if (!invoke) return;
+        try {
+            platformInfo = await invoke('get_platform_info');
+        } catch (e) {
+            console.warn("Не удалось получить информацию о платформе:", e);
+        }
+
+        document.body.classList.toggle('is-mobile', platformInfo.kind === 'mobile');
+
+        // Прячем сервисы, которых на этой платформе нет (на телефоне — YouTube и SoundCloud).
+        document.querySelectorAll('[data-provider]').forEach(el => {
+            const provider = el.getAttribute('data-provider');
+            el.hidden = platformInfo.providers?.[provider] === false;
+        });
+    }
+
+    function isProviderAvailable(provider) {
+        return platformInfo.providers?.[provider] !== false;
+    }
+
+    // --- Мини-плеер / полноэкранный плеер (только на узком экране) ---
+    const playerBar = document.getElementById('player-bar');
+    const mobileLayout = window.matchMedia('(max-width: 768px)');
+
+    function setPlayerExpanded(expanded) {
+        playerBar?.classList.toggle('expanded', expanded && mobileLayout.matches);
+    }
+
+    document.getElementById('player-track-info')?.addEventListener('click', () => {
+        if (mobileLayout.matches && !playerBar.classList.contains('expanded')) {
+            setPlayerExpanded(true);
+        }
+    });
+    document.getElementById('player-collapse-btn')?.addEventListener('click', () => setPlayerExpanded(false));
+    mobileLayout.addEventListener?.('change', () => setPlayerExpanded(false));
+    // Esc сворачивает полноэкранный плеер (кнопка «Назад» на Android — отдельная задача).
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') setPlayerExpanded(false);
+    });
+
+    // ==========================================
     // 20. СТАРТ
     // ==========================================
     startPositionTracking();
     initPlaylists();
-    loadSettings();
+    const startup = Promise.all([loadSettings(), loadPlatformInfo()]);
 
-    setTimeout(() => {
+    setTimeout(async () => {
+        await startup;
         if (currentSettings) {
-            const needVpn = currentSettings.filter_youtube || 
-                            currentSettings.filter_soundcloud || 
+            const needVpn = (currentSettings.filter_youtube && isProviderAvailable('youtube')) ||
+                            (currentSettings.filter_soundcloud && isProviderAvailable('soundcloud')) ||
                             currentSettings.filter_audius;
             
             if (needVpn) {
