@@ -370,7 +370,7 @@ pub fn migrate_cache(media_lib_dir: &str) {
 
 /// Держит кэш в пределах лимита: сначала удаляет старые temp, затем perm.
 pub fn enforce_cache_limit(media_lib_dir: &str) {
-    const CACHE_LIMIT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+    let cache_limit_bytes = crate::platform::CACHE_LIMIT_BYTES;
 
     let cache_dir = get_cache_dir(media_lib_dir);
     let Ok(entries) = fs::read_dir(&cache_dir) else {
@@ -404,14 +404,14 @@ pub fn enforce_cache_limit(media_lib_dir: &str) {
         files.push((path, metadata.len(), modified, is_temp));
     }
 
-    if total <= CACHE_LIMIT_BYTES {
+    if total <= cache_limit_bytes {
         return;
     }
 
     files.sort_by_key(|(_, _, modified, is_temp)| (!*is_temp, *modified));
 
     for (path, size, _, _) in files {
-        if total <= CACHE_LIMIT_BYTES {
+        if total <= cache_limit_bytes {
             break;
         }
         if fs::remove_file(&path).is_ok() {

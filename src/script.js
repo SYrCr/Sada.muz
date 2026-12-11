@@ -1339,10 +1339,79 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('player-collapse-btn')?.addEventListener('click', () => setPlayerExpanded(false));
     mobileLayout.addEventListener?.('change', () => setPlayerExpanded(false));
-    // Esc сворачивает полноэкранный плеер (кнопка «Назад» на Android — отдельная задача).
+    // --- Кнопка «Назад» (Android) и Esc ---
+    // Закрывают по очереди: окно → полноэкранный плеер → открытый плейлист → вкладку
+    // (возврат на «Поиск»). Если закрывать нечего, «Назад» обрабатывает система
+    // (выход из приложения): для этого подписка на событие снимается.
+    const modalCloseButtons = {
+        'custom-prompt-modal': 'custom-prompt-cancel-btn',
+        'custom-alert-modal': 'custom-alert-ok-btn',
+        'playlist-modal': 'close-modal-btn',
+        'import-platform-modal': 'close-import-modal-btn',
+        'vpn-modal': 'vpn-ok-btn',
+        'thanks-modal': 'thanks-ok-btn',
+    };
+
+    function findBackAction({ modalsOnly = false } = {}) {
+        for (const [modalId, buttonId] of Object.entries(modalCloseButtons)) {
+            const modal = document.getElementById(modalId);
+            if (modal && modal.style.display === 'flex') {
+                return () => document.getElementById(buttonId)?.click();
+            }
+        }
+        if (modalsOnly) return null;
+        if (playerBar?.classList.contains('expanded')) {
+            return () => setPlayerExpanded(false);
+        }
+        const detail = document.getElementById('playlist-detail-view');
+        if (detail && detail.style.display !== 'none' && detail.closest('.tab-content.active')) {
+            return () => document.getElementById('back-to-playlists-btn')?.click();
+        }
+        if (!document.getElementById('search-tab')?.classList.contains('active')) {
+            return () => document.querySelector('.nav-links li[data-target="search-tab"]')?.click();
+        }
+        return null;
+    }
+
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') setPlayerExpanded(false);
+        if (e.key !== 'Escape') return;
+        // На десктопе Esc только закрывает окна, вкладки не переключает.
+        const action = findBackAction({ modalsOnly: !mobileLayout.matches });
+        if (action) action();
     });
+
+    const onBackButtonPress = window.__TAURI__?.app?.onBackButtonPress;
+    let backListener = null;      // Promise<PluginListener> | null
+    let backCheckScheduled = false;
+
+    function syncBackListener() {
+        backCheckScheduled = false;
+        const needed = findBackAction() !== null;
+        if (needed && !backListener) {
+            backListener = onBackButtonPress(() => {
+                const action = findBackAction();
+                if (action) action();
+            }).catch((e) => {
+                console.warn("Не удалось подписаться на кнопку «Назад»:", e);
+                return null;
+            });
+        } else if (!needed && backListener) {
+            const pending = backListener;
+            backListener = null;
+            pending.then((listener) => listener?.unregister());
+        }
+    }
+
+    if (onBackButtonPress) {
+        // Состояние меняется в разных местах (окна, вкладки, плеер), поэтому
+        // проще следить за DOM, чем вызывать синхронизацию из каждого обработчика.
+        new MutationObserver(() => {
+            if (backCheckScheduled) return;
+            backCheckScheduled = true;
+            requestAnimationFrame(syncBackListener);
+        }).observe(document.body, { attributes: true, attributeFilter: ['class', 'style'], subtree: true });
+        syncBackListener();
+    }
 
     // ==========================================
     // 20. СТАРТ

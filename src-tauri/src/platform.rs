@@ -30,6 +30,13 @@ pub const YTDLP_BACKEND: YtdlpBackend = YtdlpBackend::Disabled;
 
 pub const IS_MOBILE: bool = cfg!(mobile);
 
+/// Предел кэша скачанных треков: на телефоне место дороже.
+pub const CACHE_LIMIT_BYTES: u64 = if IS_MOBILE {
+    512 * 1024 * 1024
+} else {
+    2 * 1024 * 1024 * 1024
+};
+
 pub fn ytdlp_available() -> bool {
     YTDLP_BACKEND != YtdlpBackend::Disabled
 }
