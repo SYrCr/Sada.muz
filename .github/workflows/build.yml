@@ -39,7 +39,7 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
   android:
-    name: Android APK (debug, arm64)
+    name: Android APK (debug, arm64 + x86_64)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +63,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -77,11 +77,13 @@ jobs:
       - name: tauri android init
         run: npx tauri android init --ci
 
+      # arm64 — телефоны, x86_64 — эмулятор Android на обычном ПК.
+      # Получается один APK с обеими архитектурами.
       # Повтор один раз: Maven Central иногда временно отвечает 429.
       - name: tauri android build
         run: |
-          npx tauri android build --debug --apk --target aarch64 --ci \
-            || { echo "Повторная попытка через 60 с"; sleep 60; npx tauri android build --debug --apk --target aarch64 --ci; }
+          npx tauri android build --debug --apk --target aarch64 --target x86_64 --ci \
+            || { echo "Повторная попытка через 60 с"; sleep 60; npx tauri android build --debug --apk --target aarch64 --target x86_64 --ci; }
 
       - uses: actions/upload-artifact@v4
         with:
